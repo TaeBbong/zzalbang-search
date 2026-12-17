@@ -1,0 +1,28 @@
+[project]
+name = "zzalbang-search"
+version = "0.1.0"
+description = "자연어로 상황에 맞는 짤을 찾는 검색 서비스"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.22.0",
+    "beautifulsoup4>=4.12",
+    "fastapi>=0.168.1",
+    "httpx>=0.27",
+    "lxml>=5.0",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "sentence-transformers>=6.3.0",
+    "torch>=2.14.1",
+    "uvicorn>=0.58.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
