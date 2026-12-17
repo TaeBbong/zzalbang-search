@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>짤 검수</title>
+<style>
+  :root {
+    --bg: #15171a; --panel: #1e2125; --line: #2d3137; --text: #e6e8eb; --muted: #8b929b;
+    --keep: #2fb36d; --drop: #e5484d; --unsure: #f0a830; --focus: #5b9cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+           padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button, header select, .btn {
+    background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+    padding: 5px 10px; font: inherit; cursor: pointer; }
+  .tabs button.active { background: var(--focus); border-color: var(--focus); color: #fff; }
+  .tabs button .n { color: var(--muted); margin-left: 4px; font-size: 12px; }
+  .tabs button.active .n { color: #dfe9ff; }
+  .stats { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .stats b { color: var(--text); font-weight: 600; }
+  .bar { display: flex; gap: 10px; align-items: center; padding: 8px 16px; color: var(--muted); font-size: 13px; }
+  .bar kbd { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
+             font: 12px ui-monospace, monospace; color: var(--text); }
+  .bar .spacer { flex: 1; }
+  .btn.primary { background: var(--focus); border-color: var(--focus); color: #fff; }
+
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 4px 16px 40px; }
+  .card { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; overflow: hidden;
+          display: flex; flex-direction: column; cursor: pointer; transition: border-color .08s; }
+  .card.keep { border-color: var(--keep); }
+  .card.drop { border-color: var(--drop); }
+  .card.drop .img { opacity: .45; }
+  .card.focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .img { position: relative; height: 220px; background: #0d0e10; display: flex; align-items: center; justify-content: center; }
+  .img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .state { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 4px; font-weight: 700;
+           font-size: 12px; background: #000a; }
+  .keep .state { background: var(--keep); color: #fff; }
+  .drop .state { background: var(--drop); color: #fff; }
+  .video { position: absolute; top: 8px; right: 8px; padding: 2px 6px; border-radius: 4px; font-size: 11px; background: #000b; }
+  .body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 5px; }
+  .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ai { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+  .pill { padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.v-keep { color: var(--keep); border-color: var(--keep); }
+  .pill.v-drop { color: var(--drop); border-color: var(--drop); }
+  .pill.v-unsure { color: var(--unsure); border-color: var(--unsure); }
+  .note { font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .tags { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+                 border-radius: 5px; padding: 3px; font: inherit; font-size: 12px; }
+  .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 80px 0; }
+
+  #zoom { position: fixed; inset: 0; background: #000d; display: none; z-index: 10; align-items: center;
+          justify-content: center; flex-direction: column; gap: 12px; padding: 24px; }
+  #zoom.show { display: flex; }
+  #zoom img, #zoom video { max-width: 92vw; max-height: 80vh; }
+  #zoom .cap { max-width: 900px; text-align: center; color: var(--muted); }
+  #zoom .cap b { color: var(--text); }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel);
+           border: 1px solid var(--line); padding: 8px 14px; border-radius: 8px; display: none; z-index: 20; }
+  #help { position: fixed; inset: 0; background: #000c; display: none; z-index: 15; align-items: center; justify-content: center; }
+  #help.show { display: flex; }
+  #help .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 26px; min-width: 380px; }
+  #help table { border-collapse: collapse; }
+  #help td { padding: 4px 14px 4px 0; }
+  #help td:first-child { white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>짤 검수</h1>
+  <div class="tabs" id="tabs"></div>
+  <select id="catFilter"><option value="">모든 분류</option></select>
+  <select id="pageSize">
+    <option value="12">12개씩</option><option value="24" selected>24개씩</option><option value="48">48개씩</option>
+  </select>
+  <div class="stats" id="stats"></div>
+</header>
+<div class="bar">
+  <span><kbd>←↑→↓</kbd> 이동 <kbd>K</kbd> 남김 <kbd>D</kbd> 제외 <kbd>Space</kbd> 전환 <kbd>C</kbd> 분류 변경
+        <kbd>F</kbd> 크게 보기 <kbd>Enter</kbd> 저장 후 다음 <kbd>U</kbd> 되돌리기 <kbd>?</kbd> 도움말</span>
+  <span class="spacer"></span>
+  <span id="pageInfo"></span>
+  <button class="btn primary" id="submitBtn">저장 후 다음 (Enter)</button>
+</div>
+<main id="grid"></main>
+
+<div id="zoom"></div>
+<div id="toast"></div>
+<div id="help"><div class="box">
+  <h3 style="margin-top:0">단축키</h3>
+  <table>
+    <tr><td><kbd>←↑→↓</kbd></td><td>카드 이동</td></tr>
+    <tr><td><kbd>K</kbd> 또는 <kbd>1</kbd></td><td>남김 표시 후 다음 카드로</td></tr>
+    <tr><td><kbd>D</kbd> 또는 <kbd>2</kbd></td><td>제외 표시 후 다음 카드로</td></tr>
+    <tr><td><kbd>Space</kbd></td><td>남김 ↔ 제외 전환</td></tr>
+    <tr><td><kbd>C</kbd> / <kbd>Shift+C</kbd></td><td>분류(제외 사유) 다음 / 이전</td></tr>
+    <tr><td><kbd>Shift+K</kbd> / <kbd>Shift+D</kbd></td><td>미정 카드 전부 남김 / 제외</td></tr>
+    <tr><td><kbd>F</kbd> 또는 이미지 더블클릭</td><td>크게 보기 (움짤은 영상 재생)</td></tr>
+    <tr><td><kbd>O</kbd></td><td>원본 페이지 열기</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>결정된 카드 저장 후 다음 묶음 (미정 카드는 다음에 다시 나옴)</td></tr>
+    <tr><td><kbd>U</kbd></td><td>직전 저장 되돌리기</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>창 닫기</td></tr>
+  </table>
+</div></div>
+
+<script>
+const MODE_LABELS = { unsure: "AI 애매함", keep: "AI 남김", drop: "AI 제외", unclassified: "미분류", all: "전체", history: "검수 기록" };
+const VERDICT_LABELS = { keep: "AI 남김", drop: "AI 제외", unsure: "AI 애매함" };
+const PERSON_LABELS = { none: "인물 없음", celebrity: "유명인", private_individual: "일반인", character: "캐릭터", animal: "동물" };
+
+let categories = {}, catKeys = [];
+let mode = "unsure", items = [], focus = 0;
+const undoStack = [];
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, body) {
+  const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.style.display = "none"), 1600);
+}
+
+async function init() {
+  const meta = await api("/api/meta");
+  categories = meta.categories; catKeys = Object.keys(categories);
+  for (const [k, v] of Object.entries(categories)) $("#catFilter").insertAdjacentHTML("beforeend", `<option value="${k}">${esc(v)}</option>`);
+  $("#catFilter").onchange = load;
+  $("#pageSize").onchange = load;
+  $("#submitBtn").onclick = submit;
+  await refreshStats();
+  // 애매한 것이 없으면 다른 큐부터 연다
+  const s = await api("/api/stats");
+  if (!s.pending.unsure) mode = s.pending.keep ? "keep" : s.pending.drop ? "drop" : "unclassified";
+  renderTabs(s);
+  await load();
+}
+
+function renderTabs(s) {
+  const counts = { ...s.pending, history: Object.values(s.reviewed).reduce((a, b) => a + b, 0) };
+  counts.all = Object.values(s.pending).reduce((a, b) => a + b, 0);
+  $("#tabs").innerHTML = Object.entries(MODE_LABELS).map(([m, label]) =>
+    `<button data-mode="${m}" class="${m === mode ? "active" : ""}">${label}<span class="n">${counts[m] ?? 0}</span></button>`).join("");
+  for (const b of $("#tabs").children) b.onclick = () => { mode = b.dataset.mode; renderTabs(s); load(); };
+}
+
+async function refreshStats() {
+  const s = await api("/api/stats");
+  const kept = s.reviewed.keep ?? 0, dropped = s.reviewed.drop ?? 0;
+  $("#stats").innerHTML = `수집 <b>${s.total}</b> · 검수 완료 <b>${kept + dropped}</b> (남김 <b>${kept}</b> / 제외 <b>${dropped}</b>)`;
+  return s;
+}
+
+function initialState(it) {
+  if (it.decision) return { decision: it.decision, category: it.review_category ?? it.ai_category ?? "other" };
+  if (it.verdict === "keep") return { decision: "keep", category: "situation_meme" };
+  if (it.verdict === "drop") return { decision: "drop", category: it.ai_category ?? "other" };
+  return { decision: null, category: it.ai_category ?? "situation_meme" };
+}
+
+async function load() {
+  const cat = $("#catFilter").value, limit = $("#pageSize").value;
+  const qs = new URLSearchParams({ mode, limit, ...(cat ? { category: cat } : {}) });
+  items = (await api(`/api/queue?${qs}`)).map((it) => ({ ...it, ...initialState(it) }));
+  focus = 0;
+  render();
+  window.scrollTo(0, 0);
+}
+
+function render() {
+  const grid = $("#grid");
+  if (!items.length) { grid.innerHTML = `<div class="empty">이 큐에 남은 짤이 없습니다.</div>`; $("#pageInfo").textContent = ""; return; }
+  grid.innerHTML = items.map((it, i) => {
+    const stateLabel = it.decision === "keep" ? "남김" : it.decision === "drop" ? "제외" : "미정";
+    const ai = it.verdict
+      ? `<span class="pill v-${it.verdict}">${VERDICT_LABELS[it.verdict]}${it.confidence != null ? " " + Math.round(it.confidence * 100) + "%" : ""}</span>
+         <span class="pill">${esc(categories[it.ai_category] ?? it.ai_category)}</span>
+         ${it.person_type && it.person_type !== "none" ? `<span class="pill">${PERSON_LABELS[it.person_type] ?? it.person_type}</span>` : ""}
+         ${it.profanity ? `<span class="pill v-unsure">비속어</span>` : ""}`
+      : `<span class="pill">AI 미분류</span>`;
+    const note = [it.summary, it.reason].filter(Boolean).join(" · ");
+    return `<div class="card ${it.decision ?? ""} ${i === focus ? "focus" : ""}" data-i="${i}">
+      <div class="img"><img loading="lazy" src="${esc(it.image_url)}" alt=""><span class="state">${stateLabel}</span>
+        ${it.media_type === "video" ? `<span class="video">움짤</span>` : ""}</div>
+      <div class="body">
+        <div class="title" title="${esc(it.title)}">${esc(it.title)}</div>
+        <div class="ai">${ai}</div>
+        ${note ? `<div class="note" title="${esc(note)}">${esc(note)}</div>` : ""}
+        ${it.text_in_image ? `<div class="note">📝 ${esc(it.text_in_image)}</div>` : ""}
+        <div class="tags">${it.tags.map((t) => "#" + esc(t)).join(" ")}</div>
+        <select data-i="${i}">${catKeys.map((k) => `<option value="${k}" ${k === it.category ? "selected" : ""}>${esc(categories[k])}</option>`).join("")}</select>
+      </div></div>`;
+  }).join("");
+  for (const card of grid.children) {
+    const i = +card.dataset.i;
+    card.onclick = (e) => { if (e.target.tagName === "SELECT") return; setFocus(i); toggle(i); };
+    card.querySelector("img").ondblclick = () => openZoom(i);
+    card.querySelector("select").onchange = (e) => { items[i].category = e.target.value; e.target.blur(); };
+  }
+  const decided = items.filter((it) => it.decision).length;
+  $("#pageInfo").textContent = `이 묶음 ${items.length}개 중 ${decided}개 결정됨`;
+}
+
+function setFocus(i) {
+  focus = Math.max(0, Math.min(items.length - 1, i));
+  document.querySelectorAll(".card").forEach((c, j) => c.classList.toggle("focus", j === focus));
+  document.querySelector(".card.focus")?.scrollIntoView({ block: "nearest" });
+}
+
+function decide(i, decision) {
+  const it = items[i];
+  it.decision = decision;
+  if (decision === "keep") it.category = "situation_meme";
+  else if (it.category === "situation_meme") it.category = it.ai_category && it.ai_category !== "situation_meme" ? it.ai_category : "other";
+  render(); setFocus(i);
+}
+const toggle = (i) => decide(i, items[i].decision === "keep" ? "drop" : "keep");
+
+function cycleCategory(i, dir) {
+  const it = items[i];
+  it.category = catKeys[(catKeys.indexOf(it.category) + dir + catKeys.length) % catKeys.length];
+  if (!it.decision) it.decision = it.category === "situation_meme" ? "keep" : "drop";
+  render(); setFocus(i);
+}
+
+function columns() {
+  const cards = document.querySelectorAll(".card");
+  if (cards.length < 2) return 1;
+  const top = cards[0].offsetTop; let n = 0;
+  for (const c of cards) { if (c.offsetTop !== top) break; n++; }
+  return n;
+}
+
+async function submit() {
+  const decided = items.filter((it) => it.decision);
+  if (!decided.length) { await load(); return; }
+  const payload = decided.map((it) => ({ key: it.key, decision: it.decision, category: it.category }));
+  await api("/api/review", { items: payload });
+  undoStack.push(payload.map((p) => p.key));
+  const kept = payload.filter((p) => p.decision === "keep").length;
+  toast(`저장: 남김 ${kept}, 제외 ${payload.length - kept}`);
+  renderTabs(await refreshStats());
+  await load();
+}
+
+async function undo() {
+  const keys = undoStack.pop();
+  if (!keys) { toast("되돌릴 기록이 없습니다"); return; }
+  await api("/api/undo", { keys });
+  toast(`${keys.length}개 되돌림`);
+  renderTabs(await refreshStats());
+  await load();
+}
+
+function openZoom(i) {
+  const it = items[i];
+  // 원본 사이트가 영상 핫링크를 막으므로 포스터만 보여주고 움짤은 원본 페이지 링크로 본다
+  const media = `<img src="${esc(it.image_url)}">`;
+  $("#zoom").innerHTML = `${media}<div class="cap"><b>${esc(it.title)}</b><br>${esc(it.summary ?? "")}<br>${esc(it.reason ?? "")}
+    <br><a href="${esc(it.page_url)}" target="_blank" style="color:var(--focus)">원본 페이지</a></div>`;
+  $("#zoom").classList.add("show");
+}
+$("#zoom").onclick = () => $("#zoom").classList.remove("show");
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const overlay = $("#zoom").classList.contains("show") || $("#help").classList.contains("show");
+  if (e.key === "Escape") { $("#zoom").classList.remove("show"); $("#help").classList.remove("show"); return; }
+  if (e.key === "?") { $("#help").classList.toggle("show"); return; }
+  if (overlay && e.key.toLowerCase() !== "f") return;
+  if (!items.length && e.key !== "u" && e.key !== "U") return;
+  const k = e.key;
+  const handled = () => e.preventDefault();
+  switch (true) {
+    case k === "ArrowRight": handled(); setFocus(focus + 1); break;
+    case k === "ArrowLeft": handled(); setFocus(focus - 1); break;
+    case k === "ArrowDown": handled(); setFocus(focus + columns()); break;
+    case k === "ArrowUp": handled(); setFocus(focus - columns()); break;
+    case k === "K": handled(); items.forEach((it) => { if (!it.decision) { it.decision = "keep"; it.category = "situation_meme"; } }); render(); setFocus(focus); break;
+    case k === "D": handled(); items.forEach((it) => { if (!it.decision) { it.decision = "drop"; if (it.category === "situation_meme") it.category = "other"; } }); render(); setFocus(focus); break;
+    case k === "k" || k === "1": handled(); decide(focus, "keep"); setFocus(focus + 1); break;
+    case k === "d" || k === "2": handled(); decide(focus, "drop"); setFocus(focus + 1); break;
+    case k === " ": handled(); toggle(focus); break;
+    case k === "c": handled(); cycleCategory(focus, 1); break;
+    case k === "C": handled(); cycleCategory(focus, -1); break;
+    case k === "f" || k === "F":
+      handled();
+      if ($("#zoom").classList.contains("show")) $("#zoom").classList.remove("show"); else openZoom(focus);
+      break;
+    case k === "o" || k === "O": handled(); window.open(items[focus].page_url, "_blank"); break;
+    case k === "Enter": handled(); submit(); break;
+    case k === "u" || k === "U": handled(); undo(); break;
+  }
+});
+
+init().catch((err) => { $("#grid").innerHTML = `<div class="empty">불러오기 실패: ${esc(err.message)}</div>`; });
+</script>
+</body>
+</html>

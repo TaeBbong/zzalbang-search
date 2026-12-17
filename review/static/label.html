@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>검색 평가 라벨링</title>
+<style>
+  :root { --bg:#15171a; --panel:#1e2125; --line:#2d3137; --text:#e6e8eb; --muted:#8b929b; --ok:#2fb36d; --focus:#5b9cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); display:flex; height:100vh;
+         font:14px/1.45 Pretendard,"Malgun Gothic",system-ui,sans-serif; }
+  aside { width:280px; flex-shrink:0; border-right:1px solid var(--line); display:flex; flex-direction:column; }
+  aside h1 { font-size:15px; margin:14px 14px 4px; }
+  aside p { margin:0 14px 10px; color:var(--muted); font-size:12px; }
+  aside form { padding:0 14px 10px; }
+  aside input { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font:inherit; }
+  #list { overflow-y:auto; flex:1; }
+  #list button { display:flex; justify-content:space-between; width:100%; text-align:left; background:none; border:0;
+                 color:var(--text); padding:7px 14px; font:inherit; cursor:pointer; gap:8px; }
+  #list button:hover { background:var(--panel); }
+  #list button.active { background:var(--focus); color:#fff; }
+  #list .n { color:var(--muted); font-size:12px; }
+  #list .n.done { color:var(--ok); font-weight:700; }
+  #list button.active .n { color:#fff; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .bar { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--panel); }
+  .bar h2 { font-size:16px; margin:0; }
+  .bar .spacer { flex:1; }
+  .bar .hint { color:var(--muted); font-size:12px; }
+  .btn { background:var(--focus); color:#fff; border:0; border-radius:6px; padding:7px 14px; font:inherit; font-weight:700; cursor:pointer; }
+  #grid { overflow-y:auto; padding:12px 16px 40px; display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px; align-content:start; }
+  .card { background:var(--panel); border:3px solid transparent; border-radius:10px; overflow:hidden; cursor:pointer; }
+  .card.rel { border-color:var(--ok); }
+  .card .img { height:170px; background:#0d0e10; display:flex; align-items:center; justify-content:center; position:relative; }
+  .card img { max-width:100%; max-height:100%; }
+  .card .mark { position:absolute; top:6px; left:6px; background:var(--ok); color:#fff; font-weight:700; font-size:12px; border-radius:4px; padding:1px 6px; display:none; }
+  .card.rel .mark { display:block; }
+  .card .body { padding:6px 8px 8px; }
+  .card .t { font-weight:600; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card .s { color:var(--muted); font-size:11.5px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .src { margin-top:4px; display:flex; gap:3px; flex-wrap:wrap; }
+  .card .src span { font-size:10.5px; border:1px solid var(--line); color:var(--muted); border-radius:99px; padding:0 6px; }
+  .empty { color:var(--muted); padding:60px; text-align:center; grid-column:1/-1; }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--line);
+           padding:8px 14px; border-radius:8px; display:none; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>검색 평가 라벨링</h1>
+  <p>검색어를 고르고, 이 검색어에 <b>내놓아도 좋은 짤</b>을 모두 클릭해 표시한 뒤 저장(Enter)하세요. 여러 검색 방식의 상위 결과를 모아 보여줍니다.</p>
+  <form id="custom"><input id="customInput" placeholder="직접 검색어 추가 후 Enter"></form>
+  <div id="list"></div>
+</aside>
+<main>
+  <div class="bar">
+    <h2 id="title">검색어를 고르세요</h2>
+    <span id="count" class="hint"></span>
+    <span class="spacer"></span>
+    <span class="hint">클릭: 정답 표시/해제 · Enter: 저장 후 다음 검색어</span>
+    <button class="btn" id="save">저장</button>
+  </div>
+  <div id="grid"><div class="empty">왼쪽에서 검색어를 고르세요</div></div>
+</main>
+<div id="toast"></div>
+<script>
+// 검색 API 주소(평가 대상). 같은 PC에서 8000번으로 떠 있어야 한다
+const API = `${location.protocol}//${location.hostname === "localhost" ? "127.0.0.1" : location.hostname}:8000`;
+const POOL = [
+  ["keyword", "keyword", "bge-m3"],
+  ["vec·bge", "vector", "bge-m3"],
+  ["vec·qwen", "vector", "qwen3-0.6b"],
+  ["hyb·bge", "hybrid", "bge-m3"],
+  ["hyb·qwen", "hybrid", "qwen3-0.6b"],
+];
+const PER_MODE = 15;
+
+let queries = [], current = null, items = [], relevant = new Set();
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 1500); }
+
+async function loadQueries() {
+  queries = (await (await fetch("/api/eval/queries")).json()).queries;
+  renderList();
+}
+
+function renderList() {
+  const done = queries.filter((q) => q.relevant.length).length;
+  $("#list").innerHTML = `<p style="margin:4px 14px 8px">라벨 완료 ${done} / ${queries.length}</p>` + queries.map((q, i) =>
+    `<button data-i="${i}" class="${current === q.query ? "active" : ""}"><span>${esc(q.query)}</span>
+     <span class="n ${q.relevant.length ? "done" : ""}">${q.relevant.length || "-"}</span></button>`).join("");
+  for (const b of $("#list").querySelectorAll("button")) b.onclick = () => select(queries[+b.dataset.i].query);
+}
+
+async function select(query) {
+  current = query;
+  renderList();
+  $("#title").textContent = query;
+  $("#grid").innerHTML = `<div class="empty">불러오는 중…</div>`;
+  const known = queries.find((q) => q.query === query);
+  relevant = new Set(known ? known.relevant : []);
+  const merged = new Map();
+  await Promise.all(POOL.map(async ([label, mode, model]) => {
+    const qs = new URLSearchParams({ q: query, mode, model, limit: PER_MODE });
+    const r = await (await fetch(`${API}/api/search?${qs}`)).json();
+    r.items.forEach((it, rank) => {
+      const e = merged.get(it.id) ?? { it, found: [] };
+      e.found.push(`${label} ${rank + 1}`);
+      merged.set(it.id, e);
+    });
+  }));
+  // 여러 방식에서 높이 나온 순으로
+  items = [...merged.values()].sort((a, b) => score(b) - score(a));
+  render();
+}
+const score = (e) => e.found.reduce((s, f) => s + 1 / (5 + Number(f.split(" ")[1])), 0);
+
+function render() {
+  $("#count").textContent = `후보 ${items.length}개 · 정답 ${relevant.size}개`;
+  if (!items.length) { $("#grid").innerHTML = `<div class="empty">결과가 없습니다</div>`; return; }
+  $("#grid").innerHTML = items.map(({ it, found }) => `
+    <div class="card ${relevant.has(it.id) ? "rel" : ""}" data-id="${it.id}" title="${esc((it.situations || []).join(" / "))}">
+      <div class="img"><img loading="lazy" src="${API}${esc(it.imageUrl)}"><span class="mark">정답</span></div>
+      <div class="body"><div class="t">${esc(it.title)}</div>
+        <div class="s">${esc((it.situations || [])[0] || it.summary || "")}</div>
+        <div class="src">${found.map((f) => `<span>${esc(f)}</span>`).join("")}</div></div>
+    </div>`).join("");
+  for (const c of $("#grid").children) c.onclick = () => {
+    const id = +c.dataset.id;
+    relevant.has(id) ? relevant.delete(id) : relevant.add(id);
+    c.classList.toggle("rel");
+    $("#count").textContent = `후보 ${items.length}개 · 정답 ${relevant.size}개`;
+  };
+}
+
+async function save(next = true) {
+  if (!current) return;
+  const res = await fetch("/api/eval/queries", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: current, relevant: [...relevant] }) });
+  if (!res.ok) { toast("저장 실패"); return; }
+  toast(`저장: 정답 ${relevant.size}개`);
+  const cur = current;
+  await loadQueries();
+  if (next) {
+    const i = queries.findIndex((q) => q.query === cur);
+    const nxt = queries.slice(i + 1).find((q) => !q.relevant.length);
+    if (nxt) select(nxt.query);
+  }
+}
+
+$("#save").onclick = () => save();
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName !== "INPUT") { e.preventDefault(); save(); } });
+$("#custom").onsubmit = (e) => {
+  e.preventDefault();
+  const q = $("#customInput").value.trim();
+  if (!q) return;
+  if (!queries.some((x) => x.query === q)) queries.push({ query: q, relevant: [] });
+  $("#customInput").value = "";
+  select(q);
+};
+loadQueries();
+</script>
+</body>
+</html>
