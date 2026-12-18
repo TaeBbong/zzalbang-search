@@ -72,7 +72,8 @@ SYSTEM_PROMPT = """너는 블로그·인스타그램 카드뉴스·유튜브 콘
   - unsure: 판단이 갈리는 경우(예: 연예인이 나오는데 리액션 용도인지 애매함, 유래가 논란성인지 확실하지 않음). 사람이 검수한다
 - category: 위 분류 중 가장 맞는 하나. keep이면 situation_meme
 - person_type: 이미지 속 인물 종류. none(인물 없음) / celebrity(연예인·유명인·공인) / private_individual(일반인) / character(만화·애니·일러스트 캐릭터) / animal(동물)
-- text_in_image: 이미지 안의 글자를 그대로 옮긴다. 없으면 빈 문자열
+- text_in_image: 이미지 안의 글자를 그대로 옮긴다. 없으면 빈 문자열. 최대 200자까지만 쓰고,
+  같은 글자·단어가 길게 반복되면 "ㅋㅋㅋ…"처럼 서너 번만 쓰고 줄인다
 - title: 짤을 한눈에 알아볼 수 있는 짧은 제목(한국어, 5~20자). 이미지 속 대사·문구가 핵심이면 그 문구를 살리고,
   없으면 누가 어떤 반응을 하는지로 짓는다. 예: "정색하는 고양이", "월요일 출근길 좀비". 항상 채운다
 - summary: 이미지가 무엇을 보여주는지 한 문장(한국어)
@@ -235,15 +236,24 @@ def local_request(client: httpx.Client, args, row) -> tuple[dict, tuple[int, int
         # Qwen3 계열 hybrid thinking 제어(vLLM chat template 인자)
         "chat_template_kwargs": {"enable_thinking": args.think},
     }
-    r = client.post("/chat/completions", json=body)
-    r.raise_for_status()
-    data = r.json()
+    data = _post(client, body)
     choice = data["choices"][0]
     if choice.get("finish_reason") == "length":
-        raise ValueError("max_tokens 도달")
+        # temperature 0에서 짤 속 반복 글자(ㅋㅋㅋ 등)를 끝없이 옮겨 적는 경우가 있다.
+        # 반복 페널티를 주고 조금 흔들어 한 번 더 시도한다(vLLM 확장 인자).
+        data = _post(client, body | {"temperature": 0.3, "repetition_penalty": 1.15})
+        choice = data["choices"][0]
+        if choice.get("finish_reason") == "length":
+            raise ValueError("max_tokens 도달(반복 페널티 재시도 후)")
     out = validate(json.loads(choice["message"]["content"]))
     usage = data.get("usage") or {}
     return out, (usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+
+
+def _post(client: httpx.Client, body: dict) -> dict:
+    r = client.post("/chat/completions", json=body)
+    r.raise_for_status()
+    return r.json()
 
 
 def cmd_local(args) -> None:
