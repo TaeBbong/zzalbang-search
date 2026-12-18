@@ -126,8 +126,9 @@ def update(conn, verbose: bool = False) -> dict[str, int]:
             keys.append(row["key"])
             hashes = np.append(hashes, np.uint64(h))
             ratios = np.append(ratios, ratio)
+        if n % 50 == 0:
+            conn.commit()  # 이미지 계산 중 쓰기 잠금을 오래 잡지 않도록 자주 커밋
         if n % 500 == 0:
-            conn.commit()
             print(f"  해시 {n}/{len(todo)}", flush=True)
     conn.commit()
     return counts
