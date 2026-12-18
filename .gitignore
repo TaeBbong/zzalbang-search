@@ -2,3 +2,4 @@
 __pycache__/
 data/
 .claude/scheduled_tasks.lock
+.env
